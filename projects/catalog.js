@@ -29,11 +29,29 @@ window.PROJECT_LIBRARY = {
     { id: 'research', name: 'Research', icon: 'fa-flask' },
     { id: 'code', name: 'Code', icon: 'fa-code' },
     { id: 'video', name: 'Video', icon: 'fa-circle-play' },
+    { id: 'review', name: 'Paper review', icon: 'fa-book-open-reader' },
   ],
 
   // Newest first. The first discipline listed is the section the card appears in;
   // any others make it show up when filtering by that field too.
   projects: [
+    {
+      id: 'paper-review-mock',
+      title: 'AI Paper Review: MOCK, Learning Differential Equations with Occupation Kernels',
+      summary: 'The first in a series of AI-assisted, step-by-step readings of research papers. MOCK (Rielly, Lahouel, Lew, Fisher, Haney, Wells and Jedynak, Portland State University; TMLR 2025) learns the vector field of an ordinary differential equation from noisy snapshots without estimating derivatives. It writes the ODE in integral form, searches a vector-valued reproducing kernel Hilbert space, and solves one linear system whose cost grows only linearly with the dimension. Fifteen steps cover the Riesz and RKHS background, occupation kernels, the representer theorem and its proof, the trapezoid discretization, a live in-browser solver (Gaussian, Laplace, Matérn, random-feature and divergence-free kernels, with click-to-launch trajectories and auto-tuning), why the cost is linear in d, divergence-free kernels for Hamiltonian systems, the experiments, and the authors\' code annotated line by line against the equations.',
+      disciplines: ['ml', 'math'],
+      types: ['review', 'interactive', 'code'],
+      status: 'completed',
+      year: 2026,
+      featured: false,
+      thumb: 'thumbs/paper-review-mock.jpg',
+      tags: ['Kernel methods', 'RKHS', 'ODEs', 'System identification', 'Representer theorem', 'Paper review'],
+      links: [
+        { label: 'Read the review', href: 'paper-reviews/mock/index.html', icon: 'fa-arrow-right', primary: true },
+        { label: 'All paper reviews', href: 'paper-reviews/index.html', icon: 'fa-book-open-reader' },
+        { label: 'Paper (arXiv)', href: 'https://arxiv.org/abs/2306.10189', icon: 'fa-file-lines' },
+      ],
+    },
     {
       id: 'wildfire-data',
       title: 'Fire Archive: a Wildfire–Satellite Database',

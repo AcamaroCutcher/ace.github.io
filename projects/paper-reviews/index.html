@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AI Paper Reviews: interactive, step-by-step readings of research papers, rebuilt in the browser with the proofs walked through and the authors' code annotated.">
+  <meta name="author" content="Acamaro Cutcher">
+  <link rel="icon" href="data:,">
+  <title>AI Paper Reviews - Acamaro Cutcher</title>
+  <link rel="stylesheet" href="reviews.css">
+  <script src="reviews.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../index.html">All projects</a><span aria-hidden="true">/</span><span aria-current="page">AI Paper Reviews</span></nav>
+    <button type="button" class="theme-toggle" data-theme-toggle>Dark mode</button>
+  </div>
+
+  <header class="hero">
+    <p class="eyebrow">A reading series</p>
+    <h1>AI Paper Reviews</h1>
+    <p class="lede">Interactive, step-by-step readings of research papers I want to understand deeply. Each review restates the problem, refreshes the background math, walks through the main proofs, rebuilds the method so it runs in the browser, and annotates the authors' own code against the paper's equations.</p>
+  </header>
+
+  <section class="cards" aria-label="Reviews">
+    <a class="card" href="mock/index.html">
+      <canvas id="card-mock" aria-hidden="true"></canvas>
+      <p class="eyebrow">No. 1 · TMLR 2025</p>
+      <h2>MOCK: learning differential equations with occupation kernels</h2>
+      <p>Rielly, Lahouel, Lew, Fisher, Haney, Wells and Jedynak (Portland State University). How to learn the vector field of an ODE from noisy snapshots without estimating derivatives, in 15 steps: Riesz and RKHS, occupation kernels, the representer theorem, a live solver, divergence-free kernels, the experiments, and the code.</p>
+      <div class="tags"><span>Kernel methods</span><span>RKHS</span><span>ODEs</span><span>System identification</span><span>Live solver</span></div>
+      <span class="go">Read the review →</span>
+    </a>
+    <div class="card soon" aria-label="More reviews to come">
+      <p class="eyebrow">Next</p>
+      <h2>More papers to come</h2>
+      <p>Natural follow-ups from the same group: ROCK (Riesz occupation kernels) and SOCK (occupation kernels for stochastic differential equations).</p>
+    </div>
+  </section>
+
+  <section class="step" style="margin-top:48px;max-width:80ch">
+    <h2 style="font-size:26px">How these reviews are made</h2>
+    <ul>
+      <li><b>Written with AI.</b> Each review is drafted with Claude as a study companion, from a full reading of the paper and its code. It is not affiliated with or checked by the authors, so treat it as notes to read <em>alongside</em> the paper, not instead of it.</li>
+      <li><b>Original explanations.</b> Figures, widgets and derivations are rebuilt from scratch. The papers are linked, not copied, and equations are cited by their numbers in the paper.</li>
+      <li><b>Code you can run.</b> Every interactive solver is a real implementation of the method, and the authors' code is quoted only where its license allows.</li>
+    </ul>
+  </section>
+
+  <footer class="footer"><p>Part of <a href="../index.html">Acamaro Cutcher's projects</a>.</p></footer>
+</div>
+<script>
+// a small animated vector field on the MOCK card: the Van der Pol flow
+(function () {
+  var cv = document.getElementById('card-mock'); if (!cv) return;
+  var ctx = cv.getContext('2d'), W, H, parts = [], dpr = Math.min(devicePixelRatio || 1, 2), running = false;
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function size() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  function f(x, y) { return [y, (1 - x * x) * y - x]; }
+  for (var i = 0; i < 300; i++) parts.push([Math.random() * 6 - 3, Math.random() * 8 - 4, Math.random() * 100 | 0]);
+  function frame() {
+    if (!running) return;
+    ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = window.cssVar('--accent'); ctx.globalAlpha = 0.7; ctx.lineWidth = 1.2; ctx.beginPath();
+    parts.forEach(function (p) {
+      var v = f(p[0], p[1]), nx = p[0] + v[0] * 0.012, ny = p[1] + v[1] * 0.012;
+      ctx.moveTo((p[0] + 3.5) / 7 * W, (4.5 - p[1]) / 9 * H); ctx.lineTo((nx + 3.5) / 7 * W, (4.5 - ny) / 9 * H);
+      p[0] = nx; p[1] = ny;
+      if (--p[2] < 0 || Math.abs(nx) > 3.5 || Math.abs(ny) > 4.5) { p[0] = Math.random() * 6 - 3; p[1] = Math.random() * 8 - 4; p[2] = 60 + Math.random() * 80 | 0; }
+    });
+    ctx.stroke(); ctx.globalAlpha = 1; requestAnimationFrame(frame);
+  }
+  size(); addEventListener('resize', size);
+  if (reduce) { running = true; for (var k = 0; k < 120; k++) frame(); running = false; return; }
+  new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting && !running) { running = true; requestAnimationFrame(frame); } else if (!e.isIntersecting) running = false; }); }).observe(cv);
+})();
+</script>
+</body>
+</html>

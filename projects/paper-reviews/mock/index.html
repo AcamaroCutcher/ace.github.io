@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An interactive, step-by-step reading of MOCK (Rielly, Lahouel, Lew, Fisher, Haney, Wells and Jedynak, TMLR 2025): learning nonparametric differential equations with multivariate occupation kernel functions. RKHS refresher, proofs, a live in-browser solver, and the authors' code annotated.">
+  <meta name="author" content="Acamaro Cutcher">
+  <link rel="icon" href="data:,">
+  <title>MOCK, step by step · AI Paper Reviews - Acamaro Cutcher</title>
+  <link rel="stylesheet" href="../vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../reviews.css">
+  <script src="../reviews.js"></script>
+  <script defer src="../vendor/katex/katex.min.js"></script>
+  <script defer src="../vendor/katex/contrib/auto-render.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../../index.html">All projects</a><span aria-hidden="true">/</span><a href="../index.html">AI Paper Reviews</a><span aria-hidden="true">/</span><span aria-current="page">MOCK</span></nav>
+    <button type="button" class="theme-toggle" data-theme-toggle>Dark mode</button>
+  </div>
+
+  <header class="hero">
+    <canvas class="hero-flow" id="hero-flow" aria-hidden="true"></canvas>
+    <p class="eyebrow">AI Paper Review No. 1 · machine learning × differential equations</p>
+    <h1>MOCK, step by step</h1>
+    <p class="lede">How do you recover the differential equation behind a set of trajectories without ever estimating a derivative? A guided, interactive reading of <em>MOCK: an Algorithm for Learning Nonparametric Differential Equations via Multivariate Occupation Kernel Functions</em>, from the real analysis it rests on to the code that runs it.</p>
+    <div class="meta">
+      <span><b>Authors</b> Victor Rielly, Kamel Lahouel, Ethan Lew, Nicholas Fisher, Vicky Haney, Michael Wells, Bruno Jedynak</span>
+      <span><b>Where</b> Department of Mathematics, Portland State University (Lahouel: Translational Genomics Research Institute)</span>
+      <span><b>Published</b> Transactions on Machine Learning Research, July 2025 · arXiv:2306.10189</span>
+    </div>
+    <div class="links">
+      <a href="https://arxiv.org/abs/2306.10189">Paper on arXiv ↗</a>
+      <a href="https://arxiv.org/pdf/2306.10189">PDF ↗</a>
+      <a href="https://drive.google.com/file/d/1p36HH00dHGLuBeHEfhJyMlfxjv1At5La/view?usp=sharing">Authors' code (zip) ↗</a>
+      <a href="code/mock_minimal.py" download>Minimal NumPy version</a>
+      <a href="#lab">Jump to the live solver</a>
+    </div>
+    <p class="hint-bg" style="font-size:12.5px;color:var(--muted)">Behind this title: a Van der Pol vector field that MOCK learned from 10 noisy trajectories when the page loaded.</p>
+  </header>
+
+  <div class="layout">
+    <nav class="rail" aria-label="Steps">
+      <p class="rail-title">15 steps</p>
+      <a href="#s1"><span>01</span><span>The problem</span></a>
+      <a href="#s2"><span>02</span><span>Integrate, don't differentiate</span></a>
+      <a href="#s3"><span>03</span><span>Refresher: Riesz and RKHS</span></a>
+      <a href="#s4"><span>04</span><span>Vector-valued RKHS</span></a>
+      <a href="#s5"><span>05</span><span>Occupation kernels</span></a>
+      <a href="#s6"><span>06</span><span>The learning problem</span></a>
+      <a href="#s7"><span>07</span><span>Theorem 1 and its proof</span></a>
+      <a href="#s8"><span>08</span><span>From curves to data</span></a>
+      <a href="#s9"><span>09</span><span>Live solver</span></a>
+      <a href="#s10"><span>10</span><span>Why it is linear in d</span></a>
+      <a href="#s11"><span>11</span><span>Physics in the kernel</span></a>
+      <a href="#s12"><span>12</span><span>Experiments</span></a>
+      <a href="#s13"><span>13</span><span>The code</span></a>
+      <a href="#s14"><span>14</span><span>Limits and what came next</span></a>
+      <a href="#s15"><span>15</span><span>Check yourself</span></a>
+      <div class="progress" aria-hidden="true"><i></i></div>
+    </nav>
+
+    <main class="steps">
+
+      <div class="callout insight">
+        <b>How to read this page</b>
+        <p>Each step opens with a one-line summary, then builds the idea. <b>Recall</b> boxes refresh the real analysis and ODE facts the paper uses; proofs are folded so you can open them when you want the details. Every widget runs in your browser, and the live solver in Step 9 is a complete implementation of the paper's algorithm. Equation numbers such as (eq. 24) refer to the paper.</p>
+      </div>
+
+      <!-- ============================================================ 1 -->
+      <section class="step" id="s1" aria-labelledby="s1-h">
+        <div class="step-head"><span class="step-num">Step 1</span><h2 id="s1-h">The problem: learn the vector field from snapshots</h2></div>
+        <p class="tldr"><b>In one line:</b> you see a system move, sampled at a few times and with noise, and you want the rule \(\dot x = f_0(x)\) that moves it.</p>
+        <p>Consider an autonomous ODE</p>
+        <div class="eq">$$\dot x(t) = f_0\big(x(t)\big), \qquad x(t)\in\mathbb R^d, \qquad f_0:\mathbb R^d\to\mathbb R^d \text{ unknown.}$$<p class="eq-cap">(eq. 19). The paper's data: \(n\) trajectories, each observed at a handful of times \(t_0 &lt; t_1 &lt; \dots &lt; t_m\), possibly with noise.</p></div>
+        <p>The goal is to estimate \(f_0\), the <em>vector field</em>, and then to predict new trajectories by integrating the estimate from new initial conditions. Three things make this hard:</p>
+        <ul>
+          <li><b>Derivatives are never observed.</b> You see positions \(z^{(k)}\approx x(t_k)\), not velocities \(\dot x(t_k)\).</li>
+          <li><b>\(d\) functions of \(d\) variables.</b> Each of the \(d\) components of \(f_0\) can depend on all \(d\) coordinates. Methods that write \(f\) as a combination of explicit features need more features as \(d\) grows. Quadratic monomials alone number about \(d^2/2\), and solving for their coefficients costs the cube of that.</li>
+          <li><b>Nonparametric.</b> No formula is assumed. Unlike SINDy, which picks a few terms from a library of candidates such as \(x_1, x_1x_2, \sin x_3\), MOCK searches a whole function space and lets the data decide.</li>
+        </ul>
+        <div class="callout insight"><b>The whole paper in one sentence</b><p>Write the ODE in <b>integral form</b>, look for \(f\) in a <b>vector-valued reproducing kernel Hilbert space</b>, and a representer theorem turns the infinite-dimensional problem into <b>one linear system</b>, whose matrix is built from the <b>occupation kernels</b> of the observed pieces of trajectory. With the usual kernels, the cost grows only <b>linearly in the dimension \(d\)</b>.</p></div>
+        <p>The final algorithm is about ten lines of code (Step 8 and Step 13). Most of this page explains why those ten lines are the right ones.</p>
+      </section>
+
+      <!-- ============================================================ 2 -->
+      <section class="step" id="s2" aria-labelledby="s2-h">
+        <div class="step-head"><span class="step-num">Step 2</span><h2 id="s2-h">Integrate, don't differentiate</h2></div>
+        <p class="tldr"><b>In one line:</b> the fundamental theorem of calculus gives an <em>exact</em> equation that is linear in the unknown \(f\) and uses only observed positions.</p>
+        <p>Integrate the ODE along a trajectory from \(a\) to \(b\):</p>
+        <div class="eq">$$x(b)-x(a) \;=\; \int_a^b f_0\big(x(t)\big)\,dt .$$<p class="eq-cap">The left side is data. The right side is <b>linear in \(f\)</b>: replacing \(f\) by \(\alpha f+\beta g\) gives \(\alpha\int f+\beta\int g\).</p></div>
+        <p>The classical alternative estimates velocities by finite differences, \(\dot x(t_k)\approx (z^{(k+1)}-z^{(k)})/h\), and then regresses \(f(z^{(k)})\) on those numbers. That target is wrong by \(O(h)\) even with perfect data, because it treats the <em>average</em> slope over \([t_k,t_{k+1}]\) as the slope at \(t_k\). The integral identity is exact. The only approximation left is the quadrature used to evaluate the integral, and the trapezoid rule is \(O(h^2)\). Noise is a separate issue: with any window of length \(Lh\), endpoint noise \(\sigma\) turns into an error of about \(\sqrt2\,\sigma/(Lh)\) in the average slope, so <em>longer</em> windows average noise away.</p>
+
+        <div class="lab" id="w-deriv-lab">
+          <div class="lab-head"><b>Widget · derivatives vs integrals</b><span>Residual of each equation when the <em>true</em> \(f\) is plugged in. Smaller is better.</span></div>
+          <div class="lab-body">
+            <div class="stage"><canvas id="w-deriv" aria-label="Signal with noisy samples, and residuals of the finite-difference and integral equations"></canvas>
+              <div class="legend"><span><i style="background:var(--data)"></i>finite-difference slope (Euler)</span><span><i style="background:var(--accent)"></i>integral form, trapezoid over L steps</span></div></div>
+            <div class="controls">
+              <label class="ctl"><span>Sampling step h <output id="d-h-o"></output></span><input id="d-h" type="range" min="0.05" max="1.2" step="0.05" value="0.5"></label>
+              <label class="ctl"><span>Noise σ <output id="d-noise-o"></output></span><input id="d-noise" type="range" min="0" max="0.15" step="0.005" value="0"></label>
+              <label class="ctl"><span>Window L (steps) <output id="d-L-o"></output></span><input id="d-L" type="range" min="1" max="8" step="1" value="1"></label>
+              <div class="btns"><button type="button" class="btn" id="d-reseed">New noise</button></div>
+              <div class="readout"><span>RMS residual, Euler</span><b id="d-rE"></b><span>RMS residual, integral</span><b id="d-rT"></b></div>
+            </div>
+          </div>
+          <div class="lab-foot">Try: with noise at 0, double <b>h</b> and watch the Euler residual double while the integral residual quadruples from a much smaller base (\(O(h)\) vs \(O(h^2)\)). Then add noise: both blow up as \(h\to0\), and raising <b>L</b> beats the noise down. MOCK's experiments use \(L=1\) (consecutive pairs). Its theory works for curves of any length.</div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 3 -->
+      <section class="step" id="s3" aria-labelledby="s3-h">
+        <div class="step-head"><span class="step-num">Step 3</span><h2 id="s3-h">Refresher: Hilbert spaces, Riesz, and kernels</h2></div>
+        <p class="tldr"><b>In one line:</b> an RKHS is a Hilbert space of functions in which "evaluate at a point" is a bounded linear functional, so by Riesz it is an inner product with a kernel function.</p>
+        <div class="callout recall"><b>Recall · bounded functionals and Riesz</b>
+          <p>A linear functional \(\ell\) on a normed space is <b>bounded</b> if \(|\ell(f)|\le C\|f\|\), and for linear maps bounded ⇔ continuous. In a Hilbert space \(H\) the <b>Riesz representation theorem</b> says every bounded linear functional is an inner product: there is a unique \(g\in H\) with \(\ell(f)=\langle f,g\rangle\) for all \(f\), and \(\|\ell\|=\|g\|\).</p></div>
+        <p><b>RKHS.</b> Let \(H\) be a Hilbert space of functions \(X\to\mathbb R\) in which every evaluation \(\delta_x: f\mapsto f(x)\) is bounded. Riesz gives a unique \(k_x\in H\) with \(f(x)=\langle f,k_x\rangle\). Define \(k(x,y)=\langle k_x,k_y\rangle\). Evaluating \(k_x\) at \(y\) gives \(k_x(y)=\langle k_x,k_y\rangle=k(y,x)\), so \(k_x=k(\cdot,x)\) and</p>
+        <div class="eq">$$f(x)=\langle f,\,k(\cdot,x)\rangle\quad\text{for all } f\in H \qquad\text{(the reproducing property).}$$</div>
+        <p>The kernel is symmetric and positive semi-definite: \(\sum_{i,j}c_ic_jk(x_i,x_j)=\|\sum_i c_ik_{x_i}\|^2\ge0\). Conversely, by the Moore–Aronszajn theorem every such kernel has exactly one RKHS. You can therefore <em>choose a kernel</em> and get a function space for free. The paper uses (appendix C.2):</p>
+        <div class="table-wrap"><table>
+          <tr><th>Kernel</th><th>\(k(x,y)\), with \(r=\|x-y\|\)</th><th>Functions in its RKHS are…</th></tr>
+          <tr><td>Gaussian</td><td>\(e^{-r^2/2\sigma^2}\)</td><td>infinitely smooth (very restrictive)</td></tr>
+          <tr><td>Laplace</td><td>\(e^{-r/\sigma}\)</td><td>continuous but rough, like a Sobolev space of low order</td></tr>
+          <tr><td>Matérn "C10"</td><td>\(\tfrac{1}{945}e^{-r/\sigma}\big(s^5+15s^4+105s^3+420s^2+945s+945\big),\ s=r/\sigma\)</td><td>finitely smooth, in between</td></tr>
+          <tr><td>Random Fourier features</td><td>\(\varphi(x)^\top\varphi(y)\), \(\varphi_j(x)=\sqrt{2/q}\cos(z_j^\top x/\sigma+\beta_j)\)</td><td>a \(q\)-dimensional approximation of the Gaussian (explicit)</td></tr>
+        </table></div>
+        <div class="callout insight"><b>What the norm measures</b><p>By Cauchy–Schwarz, \(|f(x)-f(y)| = |\langle f, k_x-k_y\rangle| \le \|f\|\sqrt{k(x,x)-2k(x,y)+k(y,y)}\). A function of small norm cannot change much between points the kernel considers close (closer than about \(\sigma\)). Penalizing \(\|f\|^2\) therefore means "prefer gentle vector fields", which is the Occam's razor of Step 6.</p></div>
+        <p>Why not \(L^2\)? In \(L^2\) a function is an equivalence class, so "the value at a point", and with it "the integral of the values along a curve", is not even defined. In an RKHS both are bounded linear functionals. That is the whole trick of the next two steps.</p>
+      </section>
+
+      <!-- ============================================================ 4 -->
+      <section class="step" id="s4" aria-labelledby="s4-h">
+        <div class="step-head"><span class="step-num">Step 4</span><h2 id="s4-h">Vector fields need vector-valued RKHS</h2></div>
+        <p class="tldr"><b>In one line:</b> replace the scalar kernel by a \(d\times d\) matrix-valued kernel \(K\); then \(v^\top f(x)=\langle f, K(\cdot,x)v\rangle\).</p>
+        <p><b>Definition 1 (paper).</b> \(K: X\times X\to M_{d\times d}\) is a positive definite matrix-valued kernel if \(K(x,x')=K(x',x)^\top\) and \(\sum_{i,j}w_i^\top K(x_i,x_j)w_j\ge 0\) for all points \(x_i\) and vectors \(w_i\in\mathbb R^d\).</p>
+        <p>The construction mirrors Step 3. If \(H\) is a Hilbert space of functions \(\mathbb R^d\to\mathbb R^d\) and every evaluation \(f\mapsto f(x)\) is bounded, then for each direction \(v\) the functional \(f\mapsto v^\top f(x)\) is bounded. Riesz then gives an element of \(H\), which turns out to be \(K(\cdot,x)v\):</p>
+        <div class="eq">$$v^\top f(x)=\big\langle f,\;K(\cdot,x)\,v\big\rangle,\qquad K_{ij}(x,x')=\big\langle \phi^*_{x,e_i},\phi^*_{x',e_j}\big\rangle .$$<p class="eq-cap">(eq. 9–11). You "read" the component of \(f(x)\) in direction \(v\) by an inner product.</p></div>
+        <dl class="where">
+          <dt>Separable</dt><dd>\(K(x,x')=k(x,x')A\) with \(A\) positive semi-definite.</dd>
+          <dt>I-separable</dt><dd>\(K=k\,I\): \(H\) is \(d\) independent copies of the scalar RKHS, \(f=(f_1,\dots,f_d)\), \(\|f\|^2=\sum_j\|f_j\|^2\). <b>All of Section 4 of the paper uses this</b>, and it is what makes MOCK linear in \(d\) (Step 10).</dd>
+          <dt>Explicit</dt><dd>\(k(x,x')=\varphi(x)^\top\varphi(x')\) with \(\varphi:\mathbb R^d\to\mathbb R^q\); then \(K=\Psi(x)^\top\Psi(x')\) with \(\Psi=\varphi\otimes I\) (eq. 3–7).</dd>
+          <dt>Non-separable</dt><dd>for example the divergence-free kernels of Step 11, where the components are coupled.</dd>
+        </dl>
+        <div class="callout recall"><b>Recall · Picard–Lindelöf</b><p>If \(f\) is Lipschitz, \(\dot x=f(x),\ x(0)=x_0\) has a unique local solution. The paper notes that a kernel with Lipschitz-continuous diagonal entries makes every \(f\in H\) Lipschitz (citing Lahouel et al., 2022). The learned vector field therefore always defines an honest ODE that you can integrate to make predictions.</p></div>
+      </section>
+
+      <!-- ============================================================ 5 -->
+      <section class="step" id="s5" aria-labelledby="s5-h">
+        <div class="step-head"><span class="step-num">Step 5</span><h2 id="s5-h">Occupation kernels: integrating along a curve is an inner product</h2></div>
+        <p class="tldr"><b>In one line:</b> the map \(f\mapsto\int_a^b f(x(t))\,dt\) is bounded, so by Riesz it is an inner product with a function, the <em>occupation kernel</em> of the curve.</p>
+        <p>For a continuous curve \(x:[a,b]\to\mathbb R^d\) define \(L_x(f)=\int_a^b f(x(t))\,dt\in\mathbb R^d\). It is linear. It is also bounded:</p>
+        <details class="proof"><summary>Proof that \(L_x\) is bounded (appendix D.1)</summary><div>
+          <p>For each basis vector \(e_j\), using the reproducing property and then Cauchy–Schwarz,</p>
+          <div class="eq">$$\big|e_j^\top L_x(f)\big|\le\int_a^b\big|\langle f,K(\cdot,x(t))e_j\rangle\big|\,dt\le\|f\|\int_a^b\sqrt{K_{jj}\big(x(t),x(t)\big)}\,dt .$$</div>
+          <p>If \(x\mapsto K_{jj}(x,x)\) is continuous, the integrand is continuous on the compact interval \([a,b]\), so the integral is finite. Each component is bounded, hence \(L_x\) is bounded.</p><p class="qed">∎</p>
+        </div></details>
+        <p>For each direction \(v\), Riesz gives a unique \(L^*_{x,v}\in H\) with \(v^\top L_x(f)=\langle f,L^*_{x,v}\rangle\). To find it explicitly, evaluate it at a point \(y\) in direction \(w\):</p>
+        <div class="eq">$$w^\top L^*_{x,v}(y)=\langle L^*_{x,v},K(\cdot,y)w\rangle=v^\top L_x\big(K(\cdot,y)w\big)=v^\top\!\int_a^b\!K(x(t),y)\,dt\;w=w^\top\Big[\int_a^b K(y,x(t))\,dt\Big]v .$$<p class="eq-cap">(eq. 12): reproducing property, definition of \(L^*\), definition of \(L_x\), symmetry of \(K\).</p></div>
+        <div class="eq">$$\boxed{\;L^*_{x,v}(\cdot)=M_x(\cdot)\,v,\qquad M_x(\cdot)=\int_a^b K\big(\cdot,x(t)\big)\,dt\;}\qquad \langle L^*_{x,v},L^*_{y,w}\rangle=v^\top\Big[\int_a^b\!\!\int_a^b K\big(x(s),y(t)\big)\,ds\,dt\Big]w .$$<p class="eq-cap">(eq. 13–17). For \(K=kI\): \(L^*_{x,v}(y)=\big(\int k(y,x(t))dt\big)\,v\), a scalar "bump along the curve" times a fixed direction.</p></div>
+        <div class="callout insight"><b>Why "occupation"?</b><p>Let \(\mu_x(A)=|\{t\in[a,b]: x(t)\in A\}|\) be the <em>occupation measure</em>: how much time the curve spends in the set \(A\). Then \(\int_a^b k(y,x(t))\,dt=\int k(y,z)\,\mu_x(dz)\). The occupation kernel is the kernel smoothing of where, and for how long, the trajectory was. A slow passage counts more than a fast one.</p></div>
+
+        <div class="lab">
+          <div class="lab-head"><b>Widget · occupation kernel explorer</b><span>Heat = \(\big|M_x(y)v\big|\); arrows = the vector field \(y\mapsto M_x(y)v\).</span></div>
+          <div class="lab-body">
+            <div class="stage"><canvas id="w-occ" aria-label="Occupation kernel function of a curve"></canvas><span class="hint" id="o-hint">Dots are equally spaced in time: where they bunch up the curve is slow.</span></div>
+            <div class="controls">
+              <div class="ctl"><span>Trajectory</span><div class="seg" id="o-curves">
+                <button type="button" data-curve="arc" aria-pressed="true">Arc</button><button type="button" data-curve="loop" aria-pressed="false">Loop</button>
+                <button type="button" data-curve="line" aria-pressed="false">Line</button><button type="button" data-curve="slowfast" aria-pressed="false">Slow → fast</button>
+                <button type="button" data-curve="spiral" aria-pressed="false">Spiral</button><button type="button" data-curve="draw" aria-pressed="false">Draw your own</button></div></div>
+              <label class="ctl"><span>Kernel</span><select id="o-kernel"><option value="gaussian">Gaussian</option><option value="laplace">Laplace</option><option value="matern">Matérn C10</option><option value="divfree">Divergence-free (Step 11)</option></select></label>
+              <label class="ctl"><span>Bandwidth σ <output id="o-sigma-o"></output></span><input id="o-sigma" type="range" min="0.15" max="2.5" step="0.05" value="0.7"></label>
+              <label class="ctl"><span>Direction v <output id="o-theta-o"></output></span><input id="o-theta" type="range" min="0" max="355" step="5" value="0"></label>
+              <label class="check"><input type="checkbox" id="o-arrows" checked> Show the vector field</label>
+              <div class="readout"><span>Time on the curve, b − a</span><b id="o-T"></b><span>Peak of the heat</span><b id="o-peak"></b><span>\(\|L^*_{x,v}\|^2=v^\top\!\iint\!K\,v\)</span><b id="o-norm"></b></div>
+            </div>
+          </div>
+          <div class="lab-foot">Try: compare <b>Line</b> with <b>Slow → fast</b>. The path is similar, but the slow start carries more weight. With an I-separable kernel the arrows all point along \(v\) (compare the paper's Figure 1). With the divergence-free kernel they curl around the curve. Draw a curve slowly, then quickly, and watch \(\|L^*\|^2\) change.</div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 6 -->
+      <section class="step" id="s6" aria-labelledby="s6-h">
+        <div class="step-head"><span class="step-num">Step 6</span><h2 id="s6-h">The learning problem: Tikhonov regularization of an integral equation</h2></div>
+        <p class="tldr"><b>In one line:</b> ask for a vector field whose integrals along the observed curves match the observed displacements, and prefer the one of smallest RKHS norm.</p>
+        <p>Given curves \(x_1,\dots,x_n\) on intervals \([a_i,b_i]\), the paper minimizes over the vector-valued RKHS \(H\):</p>
+        <div class="eq">$$J(f)=\frac1n\sum_{i=1}^n\Big\|\int_{a_i}^{b_i}f\big(x_i(t)\big)\,dt-\big(x_i(b_i)-x_i(a_i)\big)\Big\|^2_{\mathbb R^d}+\lambda\,\|f\|_H^2 .$$<p class="eq-cap">(eq. 21). By Step 2, the first term is zero at \(f=f_0\).</p></div>
+        <p><b>Why the penalty is necessary.</b> The data impose only \(nd\) scalar constraints on an infinite-dimensional \(f\). Any \(g\) with \(\int g(x_i(t))\,dt=0\) for every \(i\) can be added to a perfect fit without changing the first term, and there are infinitely many such \(g\). Without the penalty the problem is ill-posed. The paper's argument for uniqueness with the penalty: among all fits, choose the one of smallest norm. \(\|\cdot\|^2\) is strictly convex, so if two different minimizers existed, their midpoint would have a strictly smaller norm.</p>
+        <div class="callout insight"><b>Operator view (worth having in mind)</b><p>Stack the curves into one bounded linear operator \(A: H\to\mathbb R^{nd}\), \(Af=\big(L_{x_1}f,\dots,L_{x_n}f\big)\). Then \(J(f)=\tfrac1n\|Af-\delta\|^2+\lambda\|f\|^2\) is textbook <b>Tikhonov regularization</b> of the linear inverse problem \(Af=\delta\). Its solution is \(f^*=A^*(AA^*+\lambda n I)^{-1}\delta\). By Step 5, \(A^*\alpha=\sum_iL^*_{x_i,\alpha_i}\) and \(AA^*=M\). That formula <em>is</em> Theorem 1.</p></div>
+      </section>
+
+      <!-- ============================================================ 7 -->
+      <section class="step" id="s7" aria-labelledby="s7-h">
+        <div class="step-head"><span class="step-num">Step 7</span><h2 id="s7-h">Theorem 1: a representer theorem for occupation kernels</h2></div>
+        <p class="tldr"><b>In one line:</b> the minimizer is a weighted sum of the curves' occupation kernels, and the weights solve one linear system.</p>
+        <div class="eq">$$f^*(\cdot)=\sum_{i=1}^n M_{x_i}(\cdot)\,\alpha_i,\qquad (\mathbf M+\lambda n I)\,\alpha=x(b)-x(a),\qquad \mathbf M_{ij}=\int_{a_j}^{b_j}\!\!\int_{a_i}^{b_i}K\big(x_i(s),x_j(t)\big)\,ds\,dt .$$<p class="eq-cap">(eq. 22–25). \(\mathbf M\) is \(nd\times nd\), made of \(d\times d\) blocks. \(\alpha=(\alpha_1^\top,\dots,\alpha_n^\top)^\top\), and the right side stacks the displacements \(\delta_i=x_i(b_i)-x_i(a_i)\).</p></div>
+        <details class="proof" open><summary>Proof, step by step (a guided version of appendix E)</summary><div>
+          <ol class="derive">
+            <li><p><b>Split \(H\).</b> Let \(F=\operatorname{span}\{L^*_{x_i,v}: i\le n,\ v\in\mathbb R^d\}\). It is finite-dimensional, hence closed, so every \(f\in H\) splits uniquely as \(f=f_F+f_\perp\) with \(f_\perp\perp F\).</p></li>
+            <li><p><b>The data term only sees \(f_F\).</b> For every \(i\) and \(v\): \(v^\top\!\int f(x_i(t))\,dt=\langle f,L^*_{x_i,v}\rangle=\langle f_F,L^*_{x_i,v}\rangle\), because \(f_\perp\) is orthogonal to \(L^*_{x_i,v}\in F\).</p></li>
+            <li><p><b>The penalty punishes \(f_\perp\).</b> Pythagoras: \(\|f\|^2=\|f_F\|^2+\|f_\perp\|^2\ge\|f_F\|^2\). So \(J(f_F)\le J(f)\), with equality only if \(f_\perp=0\). The minimizer lies in \(F\): \(f=\sum_j M_{x_j}(\cdot)\alpha_j\) for some \(\alpha_j\in\mathbb R^d\).</p></li>
+            <li><p><b>Rewrite \(J\) in terms of \(\alpha\).</b> Using Step 5's inner products, \(\|f\|^2=\sum_{i,j}\alpha_i^\top\mathbf M_{ij}\alpha_j=\alpha^\top\mathbf M\alpha\) and \(L_{x_i}(f)=\sum_j\mathbf M_{ij}\alpha_j=(\mathbf M\alpha)_i\). Hence</p>
+              <div class="eq">$$J(\alpha)=\tfrac1n\|\mathbf M\alpha-\delta\|^2+\lambda\,\alpha^\top\mathbf M\alpha .$$</div></li>
+            <li><p><b>Set the gradient to zero.</b> \(\nabla J=\tfrac2n\mathbf M(\mathbf M\alpha-\delta)+2\lambda\mathbf M\alpha=\tfrac2n\mathbf M\big[(\mathbf M+\lambda nI)\alpha-\delta\big]\). Since \(\mathbf M\) is positive semi-definite and \(\lambda&gt;0\), the matrix \(\mathbf M+\lambda nI\) is positive definite, and \(\alpha=(\mathbf M+\lambda nI)^{-1}\delta\) makes the gradient vanish. \(J\) is convex in \(\alpha\), so this is a minimizer.</p></li>
+            <li><p><b>Uniqueness of \(f^*\).</b> If \(\mathbf M\) is singular, other \(\alpha\) also minimize. They differ by \(\beta\in\ker\mathbf M\), and \(\|\sum_jM_{x_j}\beta_j\|^2=\beta^\top\mathbf M\beta=0\), so they give the <em>same</em> function. The vector field is unique even when the coefficients are not.</p></li>
+          </ol><p class="qed">∎</p>
+        </div></details>
+        <p><b>Picture it.</b> Each observed curve contributes a vector field \(M_{x_i}(\cdot)\alpha_i\) concentrated near that curve (the Step 5 widget, with \(v=\alpha_i\)). The learned vector field is their sum. Far from every curve all contributions decay, so for Gaussian, Laplace or Matérn kernels \(f^*\to0\) there. You will see this in the live solver.</p>
+      </section>
+
+      <!-- ============================================================ 8 -->
+      <section class="step" id="s8" aria-labelledby="s8-h">
+        <div class="step-head"><span class="step-num">Step 8</span><h2 id="s8-h">From curves to data: segments and the trapezoid rule</h2></div>
+        <p class="tldr"><b>In one line:</b> chop every trajectory into consecutive pairs of snapshots, and replace each integral by the trapezoid rule.</p>
+        <p>In practice the curves are only seen at snapshots. The paper does two things (Section 3.3):</p>
+        <ol>
+          <li><b>Reshape.</b> Every pair of consecutive snapshots \(\big(z^{(k)},z^{(k+1)}\big)\) becomes its own short trajectory. \(n\) trajectories with \(m+1\) snapshots each give \(N=nm\) two-point "curves" \(z_i=(z_i^{(0)},z_i^{(1)})\) with time steps \(T_i=t_i^{(1)}-t_i^{(0)}\).</li>
+          <li><b>Quadrature.</b> Use the trapezoid rule for the single and double integrals:</li>
+        </ol>
+        <div class="eq">$$\oint K(\cdot,x_i(t))\,dt=\tfrac{T_i}{2}\Big[K(\cdot,z_i^{(0)})+K(\cdot,z_i^{(1)})\Big],\qquad \mathbf M_{ij}\approx\tfrac{T_iT_j}{4}\sum_{p,q\in\{0,1\}}K\big(z_i^{(p)},z_j^{(q)}\big).$$<p class="eq-cap">(eq. 26–27). Four kernel evaluations per pair of segments.</p></div>
+        <svg viewBox="0 0 640 170" role="img" aria-label="Two segments and the four kernel evaluations between their endpoints" style="max-width:640px;width:100%;color:var(--text)">
+          <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+          <path d="M40,130 C120,40 200,40 260,70" fill="none" stroke="var(--grid)" stroke-width="2"/>
+          <path d="M370,120 C430,40 520,50 600,80" fill="none" stroke="var(--grid)" stroke-width="2"/>
+          <line x1="90" y1="78" x2="215" y2="52" stroke="var(--data)" stroke-width="3" marker-end="url(#ah)"/>
+          <line x1="410" y1="74" x2="545" y2="58" stroke="var(--data)" stroke-width="3" marker-end="url(#ah)"/>
+          <g fill="var(--data)"><circle cx="90" cy="78" r="6"/><circle cx="218" cy="51" r="6"/><circle cx="410" cy="74" r="6"/><circle cx="548" cy="58" r="6"/></g>
+          <g stroke="var(--accent)" stroke-dasharray="4 4" stroke-width="1.4" fill="none"><path d="M90,78 Q250,150 410,74"/><path d="M90,78 Q300,160 548,58"/><path d="M218,51 Q320,120 410,74"/><path d="M218,51 Q380,135 548,58"/></g>
+          <g font-size="13" fill="currentColor" font-family="system-ui"><text x="60" y="100">z<tspan font-size="10" dy="4">i</tspan><tspan dy="-12" font-size="10">(0)</tspan></text><text x="206" y="34">z<tspan font-size="10" dy="4">i</tspan><tspan dy="-12" font-size="10">(1)</tspan></text>
+          <text x="384" y="98">z<tspan font-size="10" dy="4">j</tspan><tspan dy="-12" font-size="10">(0)</tspan></text><text x="540" y="40">z<tspan font-size="10" dy="4">j</tspan><tspan dy="-12" font-size="10">(1)</tspan></text>
+          <text x="232" y="160" fill="var(--accent)">four kernel evaluations, weighted by T<tspan font-size="10" dy="4">i</tspan><tspan dy="-4">T</tspan><tspan font-size="10" dy="4">j</tspan><tspan dy="-4">/4</tspan></text></g>
+        </svg>
+        <h3>Algorithm 1 (learning) and Algorithm 2 (prediction), in plain words</h3>
+        <ol>
+          <li>Form the displacements \(\delta_i=z_i^{(1)}-z_i^{(0)}\in\mathbb R^d\). These are <em>not</em> divided by \(T_i\): no derivative is estimated.</li>
+          <li>Build \(\mathbf M\) with the double trapezoid rule.</li>
+          <li>Solve \((\mathbf M+\lambda N I)\alpha=\delta\).</li>
+          <li>To predict, integrate \(\dot y=f^*(y)=\sum_i\frac{T_i}{2}\big[K(y,z_i^{(0)})+K(y,z_i^{(1)})\big]\alpha_i\) from the initial condition with any ODE solver (the authors use LSODA).</li>
+        </ol>
+        <div class="callout insight"><b>A numerical-analysis reading</b><p>With one segment, the integral identity plus the trapezoid rule says \(z^{(1)}-z^{(0)}\approx\frac{T}{2}\big[f(z^{(0)})+f(z^{(1)})\big]\). That is the <b>implicit trapezoidal (Crank–Nicolson) scheme</b>. MOCK looks for the smoothest vector field under which every observed step looks like one trapezoid step, which is second-order accurate. Finite-difference regression instead assumes each step was a forward-Euler step, which is first order (Step 2).</p></div>
+        <div class="callout caveat"><b>Where noise enters</b><p>Noise in the snapshots shows up twice: in the targets \(\delta_i\), and in the points where the kernel is evaluated (an "errors-in-variables" problem). The paper studies noise experimentally, but leaves the theory of how noise and quadrature error propagate to future work (Section 6).</p></div>
+      </section>
+
+      <!-- ============================================================ 9 -->
+      <section class="step" id="s9" aria-labelledby="s9-h">
+        <div class="step-head"><span class="step-num">Step 9</span><h2 id="s9-h">Live solver: run MOCK in your browser</h2></div>
+        <p class="tldr"><b>In one line:</b> generate noisy trajectories from a known 2-D system, learn \(f^*\) with Algorithm 1, and compare it with the truth.</p>
+        <p>This is a full implementation of Algorithms 1 and 2. It builds \(\mathbf M\) with the double trapezoid rule, Cholesky-factors \(\mathbf M+\lambda NI\) once, and solves for both state dimensions with that one factorization. It then integrates \(f^*\) with RK4. <b>Click anywhere on the plot</b> to start a trajectory from that point: the dashed line follows the true system, the solid line follows the learned one. Test error is the paper's \(\mathrm{Err}\) (eq. 28) on 8 noise-free held-out trajectories. The "null model" predicts no motion, which gives the floor that any method must beat.</p>
+        <div class="btns" aria-label="Experiments to try">
+          <button type="button" class="btn" data-lab='{"sys":"vdp","n":16,"noise":1,"kernel":"gaussian","bg":"error","seed":1}'>① Baseline: Van der Pol</button>
+          <button type="button" class="btn" data-lab='{"sys":"vdp","n":3,"noise":1,"kernel":"gaussian","bg":"error","seed":4}'>② Too little data</button>
+          <button type="button" class="btn" data-lab='{"sys":"vdp","n":16,"noise":6,"kernel":"gaussian","bg":"error","seed":1}'>③ Heavy noise</button>
+          <button type="button" class="btn" data-lab='{"sys":"vdp","n":16,"noise":1,"kernel":"gaussian","sigma":"-1.4","lam":"-10","bg":"error","seed":1}'>④ σ too small</button>
+          <button type="button" class="btn" data-lab='{"sys":"vdp","n":16,"noise":1,"kernel":"gaussian","sigma":"0.55","lam":"-1.5","bg":"error","seed":1}'>⑤ Too smooth (large σ, large λ)</button>
+          <button type="button" class="btn" data-lab='{"sys":"pendulum","n":12,"noise":1,"kernel":"divfree","bg":"error","seed":2}'>⑥ Pendulum, divergence-free kernel</button>
+          <button type="button" class="btn" data-lab='{"sys":"fhn","n":16,"noise":2,"kernel":"rff","q":"300","bg":"error","seed":1}'>⑦ Random features (explicit kernel)</button>
+        </div>
+        <div class="lab" id="lab">
+          <div class="lab-head"><b>MOCK lab</b><span id="l-sysnote"></span></div>
+          <div class="lab-body">
+            <div class="stage" style="cursor:crosshair"><canvas id="lab-base" aria-label="Learned vector field, training data and trajectories"></canvas><canvas id="lab-trail" style="position:absolute;left:0;top:0;pointer-events:none" aria-hidden="true"></canvas>
+              <div class="legend"><span><i style="background:var(--data)"></i>training snapshots</span><span><i style="background:var(--accent)"></i>learned \(f^*\), learned trajectory</span><span><i style="background:var(--text)"></i>true trajectory (dashed)</span><span><i style="background:var(--bad)"></i>heat: error \(\|f^*-f_0\|\)</span></div>
+              <span class="hint">Click to launch a trajectory</span></div>
+            <div class="controls">
+              <label class="ctl"><span>System</span><select id="l-sys">
+                <option value="vdp">Van der Pol oscillator</option><option value="pendulum">Pendulum (conservative)</option><option value="duffing">Damped Duffing</option>
+                <option value="fhn">FitzHugh–Nagumo</option><option value="lv">Lotka–Volterra</option><option value="spiral">Linear spiral sink</option></select></label>
+              <label class="ctl"><span>Training trajectories n <output id="l-n-o"></output></span><input id="l-n" type="range" min="1" max="40" step="1" value="16"></label>
+              <label class="ctl"><span>Snapshots per trajectory <output id="l-m-o"></output></span><input id="l-m" type="range" min="3" max="41" step="1" value="31"></label>
+              <label class="ctl"><span>Noise (% of half-range) <output id="l-noise-o"></output></span><input id="l-noise" type="range" min="0" max="10" step="0.5" value="1"></label>
+              <label class="ctl"><span>Kernel</span><select id="l-kernel"><option value="gaussian">Gaussian (I-separable)</option><option value="laplace">Laplace (I-separable)</option><option value="matern">Matérn C10 (I-separable)</option><option value="rff">Random Fourier features (explicit)</option><option value="divfree">Divergence-free (matrix-valued)</option></select></label>
+              <label class="ctl" id="l-q-wrap" hidden><span>Features q <output id="l-q-o"></output></span><input id="l-q" type="range" min="20" max="800" step="20" value="200"></label>
+              <label class="ctl"><span>Bandwidth σ <output id="l-sigma-o"></output></span><input id="l-sigma" type="range" min="-1.6" max="0.6" step="0.05" value="-0.45"></label>
+              <label class="ctl"><span>Regularization λ <output id="l-lam-o"></output></span><input id="l-lam" type="range" min="-11" max="0" step="0.5" value="-7"></label>
+              <div class="ctl"><span>Show</span><div class="seg" id="l-show"><button type="button" data-show="learned" aria-pressed="true">Learned f*</button><button type="button" data-show="true" aria-pressed="false">True f₀</button></div></div>
+              <label class="ctl"><span>Background</span><select id="l-bg"><option value="error">Error ‖f* − f₀‖</option><option value="speed">Speed ‖f*‖</option><option value="none">None</option></select></label>
+              <label class="check"><input type="checkbox" id="l-particles" checked> Animated flow</label>
+              <label class="check"><input type="checkbox" id="l-arrows" checked> Arrows</label>
+              <label class="check"><input type="checkbox" id="l-data" checked> Training data</label>
+              <div class="btns"><button type="button" class="btn" id="l-resample">New data</button><button type="button" class="btn primary" id="l-tune">Auto-tune σ, λ</button><button type="button" class="btn" id="l-clear">Clear clicks</button></div>
+              <div class="readout">
+                <span>Segments N</span><b id="r-N">–</b>
+                <span>Linear system</span><b id="r-sys">–</b>
+                <span>Fit time</span><b id="r-time">–</b>
+                <span>Test Err (eq. 28)</span><b id="r-err">–</b>
+                <span>Err of null model</span><b id="r-null">–</b>
+                <span>Field error near data</span><b id="r-ferr">–</b>
+                <span>Field error, whole box</span><b id="r-ferr2">–</b>
+                <span>Mean |div f*| near data</span><b id="r-div">–</b>
+              </div>
+              <p class="status" id="l-status"></p>
+            </div>
+          </div>
+          <div class="lab-foot"><span id="l-N-hint"></span>. σ is measured in normalized units where the plotted box is \([-1,1]^2\): each axis is rescaled before fitting, a diagonal change of variables that keeps divergence-free fields divergence-free. Field errors are relative RMS errors, \(\|f^*-f_0\|/\|f_0\|\), on a 48 × 48 grid. Auto-tune runs an 8 × 6 grid search on 6 separate validation trajectories, like the authors' tuner.</div>
+        </div>
+        <div class="callout insight"><b>What to look for</b>
+          <ul>
+            <li><b>③</b>: at the default λ the fit chases the noise and predicts <em>worse</em> than the null model. Press <b>Auto-tune</b>: λ rises by several orders of magnitude and the test error drops below the null model again. Regularization is what makes noisy data usable.</li>
+            <li><b>②</b>: the error heat is low only where data passes. Click far from the data: the learned trajectory slows and stalls, because \(f^*\to0\) away from every occupation kernel (Step 7).</li>
+            <li><b>④ / ⑤</b>: a tiny σ makes \(f^*\) a sum of narrow ridges around the training curves (overfitting). A large σ combined with a large λ is too stiff (underfitting): the penalty wins, \(f^*\) shrinks toward zero everywhere, and trajectories barely move.</li>
+            <li><b>⑥</b>: compare "Mean |div f*|" for the Gaussian and divergence-free kernels on the pendulum. The divergence-free one is zero up to grid error, for <em>any</em> data.</li>
+            <li><b>⑦</b>: the linear system becomes \(q\times q\) and no longer depends on \(N\) (Step 10).</li>
+          </ul></div>
+      </section>
+
+      <!-- ============================================================ 10 -->
+      <section class="step" id="s10" aria-labelledby="s10-h">
+        <div class="step-head"><span class="step-num">Step 10</span><h2 id="s10-h">Why the cost is linear in the dimension d</h2></div>
+        <p class="tldr"><b>In one line:</b> with \(K=kI\) the big matrix is a Kronecker product \(G\otimes I_d\), so the \(Nd\times Nd\) system splits into \(d\) systems that share one \(N\times N\) matrix.</p>
+        <p>For an I-separable kernel every block of \(\mathbf M\) is a scalar times the identity: \(\mathbf M_{ij}=G_{ij}I_d\) with \(G_{ij}=\iint k\). So \(\mathbf M=G\otimes I_d\). Put the coefficients into a matrix \(A\in\mathbb R^{N\times d}\) whose rows are \(\alpha_i^\top\), and the displacements into \(\Delta\in\mathbb R^{N\times d}\). Then</p>
+        <div class="eq">$$(G\otimes I_d+\lambda NI)\,\alpha=\delta\quad\Longleftrightarrow\quad (G+\lambda NI)\,A=\Delta .$$<p class="eq-cap">One \(N\times N\) matrix and \(d\) right-hand sides. Building \(G\) costs \(O(dN^2)\) (distances in \(\mathbb R^d\)). Solving costs \(O(dN^3)\) as bounded in the paper, or \(O(N^3+dN^2)\) if the factorization is reused, which is what <code>np.linalg.solve</code> does with an \(N\times d\) right-hand side. Memory is \(O(N^2)\).</p></div>
+        <p><b>Explicit kernels flip the roles of \(N\) and \(q\).</b> If \(k(x,y)=\varphi(x)^\top\varphi(y)\) with \(\varphi\in\mathbb R^q\), then \(f^*(y)=W^\top\varphi(y)\) with \(W\in\mathbb R^{q\times d}\). Writing \(\Phi_i=\frac{T_i}2[\varphi(z_i^{(0)})+\varphi(z_i^{(1)})]\), the push-through identity turns the dual system into a primal ridge regression, \((\Phi^\top\Phi+\lambda NI_q)W=\Phi^\top\Delta\): a \(q\times q\) system whose size does not depend on \(N\) or \(d\). The paper uses \(q=200\) random Fourier features everywhere, so its models have \(200\,d\) parameters. Because the feature map acts on the whole state, \(q\) does not need to grow with \(d\).</p>
+        <div class="lab">
+          <div class="lab-head"><b>Widget · rough cost of the solve</b><span>Operation counts, with times at an assumed 10 GFLOP/s. Not benchmarks.</span></div>
+          <div class="lab-body single">
+            <div class="stage"><canvas id="w-cost" aria-label="Operation counts of different solvers"></canvas></div>
+            <div class="controls row">
+              <label class="ctl"><span>Segments N <output id="c-N-o"></output></span><input id="c-N" type="range" min="2" max="5.3" step="0.05" value="3.5"></label>
+              <label class="ctl"><span>Dimension d <output id="c-d-o"></output></span><input id="c-d" type="range" min="1" max="10" step="1" value="5"></label>
+              <label class="ctl"><span>Random features q <output id="c-q-o"></output></span><input id="c-q" type="range" min="1.5" max="3.6" step="0.05" value="2.3"></label>
+            </div>
+          </div>
+          <div class="lab-foot">Try d = 1024 (the paper's largest Lorenz96 system). The general matrix-kernel solve and a quadratic polynomial library become hopeless. The paper reports that SINDy-Poly produced no result at d = 1024. The I-separable and explicit MOCK solves barely move.</div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 11 -->
+      <section class="step" id="s11" aria-labelledby="s11-h">
+        <div class="step-head"><span class="step-num">Step 11</span><h2 id="s11-h">Physics in the kernel: divergence-free vector fields</h2></div>
+        <p class="tldr"><b>In one line:</b> pick a matrix kernel whose columns are divergence-free, and every learned vector field is divergence-free exactly, whatever the data.</p>
+        <p>A planar system \(\dot x_1=\partial H/\partial x_2,\ \dot x_2=-\partial H/\partial x_1\) is <b>Hamiltonian</b>. Its vector field has divergence \(\partial_1\partial_2H-\partial_2\partial_1H=0\), and \(H\) is conserved along orbits. The pendulum \(\dot x_1=x_2,\ \dot x_2=-\frac g\ell\sin x_1\) (eq. 32) has \(H=\tfrac12x_2^2-\frac g\ell\cos x_1\). Section 5 of the paper builds this constraint into the kernel. For a radial function \(\phi\),</p>
+        <div class="eq">$$K_{\mathrm{div}}(x,y)=\big\{-\Delta I+\nabla\nabla^\top\big\}\,\phi(\|x-y\|),\qquad K_{\mathrm{curl}}(x,y)=-\nabla\nabla^\top\phi(\|x-y\|).$$<p class="eq-cap">(eq. 29). Derivatives act on the first argument. The paper's \(\phi\) is the Matérn C10 function; this page's solver uses a Gaussian \(\phi\).</p></div>
+        <details class="proof"><summary>Why every column is divergence-free, and why that carries over to \(f^*\)</summary><div>
+          <p>Column \(j\) of \(K_{\rm div}\) is \(c_j=-\Delta\phi\,e_j+\nabla(\partial_j\phi)\). Its divergence is \(-\partial_j\Delta\phi+\Delta\partial_j\phi=0\), since partial derivatives commute for smooth \(\phi\). The occupation kernel \(M_x(\cdot)v=\int K(\cdot,x(t))v\,dt\) is an integral of such columns, and \(f^*=\sum_iM_{x_i}(\cdot)\alpha_i\) is a finite sum of those. Divergence commutes with both operations under the usual smoothness conditions, so \(\nabla\!\cdot f^*=0\) identically.</p>
+          <p>For a Gaussian \(\phi\) in \(d=2\), with \(r=x-y\) and up to a constant factor (absorbed by \(\lambda\)), the kernel is \(\displaystyle K=e^{-\|r\|^2/2\sigma^2}\begin{pmatrix}1-r_2^2/\sigma^2 &amp; r_1r_2/\sigma^2\\ r_1r_2/\sigma^2 &amp; 1-r_1^2/\sigma^2\end{pmatrix}\). This is exactly the function <code>divFreeK</code> in this page's code.</p><p class="qed">∎</p>
+        </div></details>
+        <p>This kernel is not separable. Its system is the full \((Nd)\times(Nd)\) one, which is fine for \(d=2,3\). The paper reports two experiments:</p>
+        <div class="table-wrap"><table>
+          <tr><th>Dataset</th><th>Scalar Matérn kernel</th><th>Divergence-free kernel</th><th>Effect</th></tr>
+          <tr><td>Pendulum, 100 simulated trajectories × 50 samples</td><td class="num">1.5 × 10⁻¹</td><td class="num">1.9 × 10⁻²</td><td>about 8× lower error</td></tr>
+          <tr><td>Ocean buoys (DARPA Ocean of Things), real 2-D drift</td><td class="num">3.5 × 10¹</td><td class="num">3.1 × 10¹</td><td>about 10% lower, despite noise that need not be divergence-free</td></tr>
+        </table></div>
+        <div class="btns"><button type="button" class="btn" data-lab='{"sys":"pendulum","n":12,"noise":1,"kernel":"gaussian","bg":"error","seed":2}'>Pendulum, Gaussian kernel</button><button type="button" class="btn" data-lab='{"sys":"pendulum","n":12,"noise":1,"kernel":"divfree","bg":"error","seed":2}'>Pendulum, divergence-free kernel</button></div>
+      </section>
+
+      <!-- ============================================================ 12 -->
+      <section class="step" id="s12" aria-labelledby="s12-h">
+        <div class="step-head"><span class="step-num">Step 12</span><h2 id="s12-h">Experiments: what was tested and what came out</h2></div>
+        <p class="tldr"><b>In one line:</b> no method wins everywhere. MOCK is best on 3 of 9 datasets for full trajectories and 4 of 9 for the next point, and it is competitive on the rest.</p>
+        <div class="table-wrap"><table>
+          <tr><th>Dataset</th><th>Type</th><th class="num">d</th><th class="num">trajectories</th><th class="num">avg. samples</th></tr>
+          <tr><td>Noisy FitzHugh–Nagumo</td><td>synthetic, noise σ = 0.12</td><td class="num">2</td><td class="num">150</td><td class="num">201</td></tr>
+          <tr><td>Noisy Lorenz63</td><td>synthetic, noise σ = 0.5</td><td class="num">3</td><td class="num">150</td><td class="num">201</td></tr>
+          <tr><td>Lorenz96 (F = 8)</td><td>synthetic, chaotic</td><td class="num">16 / 32 / 128 / 1024</td><td class="num">100</td><td class="num">243 (100 for 1024)</td></tr>
+          <tr><td>CMU walking (motion capture)</td><td>real</td><td class="num">50</td><td class="num">75</td><td class="num">106.7</td></tr>
+          <tr><td>Plasma biomarkers (WRAP Alzheimer's study)</td><td>real, restricted</td><td class="num">6</td><td class="num">425</td><td class="num">2.95</td></tr>
+          <tr><td>Imaging biomarkers (WRAP)</td><td>real, restricted</td><td class="num">117</td><td class="num">231</td><td class="num">2.26</td></tr>
+        </table></div>
+        <p><b>Protocol.</b> Trajectories are split 60/20/20 into training, validation and testing (70/10/20 for the WRAP data). MOCK's \(\lambda\) and \(\sigma\) are tuned by Bayesian optimization (<code>gp_minimize</code> from scikit-optimize). Comparators: SINDy-Poly, eDMD with polynomial, random-Fourier and deep features, ResNet, and Latent ODE, plus the null model. The error is</p>
+        <div class="eq">$$\mathrm{Err}=\Big(\sum_{i=2}^{m}(t_i-t_{i-1})\,\|y_i-\hat y_i\|^2\Big)^{1/2}$$<p class="eq-cap">(eq. 28), averaged over test trajectories. \(\mathrm{1\text{-}Err}\) is the same with \(m=2\): only the first predicted step. Significance: a Wilcoxon signed-rank test on per-trajectory errors for each of the four MOCK kernels against each comparator, with the four p-values combined by Fisher's method at \(p&lt;0.01\).</p></div>
+        <div class="lab">
+          <div class="lab-head"><b>Results · Table 2 of the paper</b><span>MOCK variants in color: ockG Gaussian, ockL Laplace, ockM Matérn, ockF random features. Lower is better.</span></div>
+          <div class="lab-body single">
+            <div class="controls row" style="border-top:0;border-bottom:1px solid var(--border)">
+              <div class="ctl"><span>Dataset</span><div class="seg" id="res-ds"></div></div>
+              <div class="ctl"><span>Metric</span><div class="seg" id="res-metric"><button type="button" data-m="0" aria-pressed="true">Err (full trajectory)</button><button type="button" data-m="1" aria-pressed="false">1-Err (next point)</button></div></div>
+            </div>
+            <div class="stage"><canvas id="w-res" aria-label="Bar chart of errors per method"></canvas></div>
+          </div>
+          <div class="lab-foot">Numbers transcribed from Table 2 of arXiv:2306.10189v4. The significance markers are omitted and the CMU block is left out (its columns did not extract unambiguously), so check the PDF before quoting any number.</div>
+        </div>
+        <h3>Reading the results</h3>
+        <ul>
+          <li><b>Lorenz63, Lorenz96-16 and Lorenz96-32</b>: MOCK has the lowest full-trajectory error. On Lorenz96-32 it is about 13× better than the next method (0.47 vs 6.06).</li>
+          <li><b>Lorenz96-128 and -1024</b>: Latent ODE edges out MOCK on Err (15.8 vs 17.8 at d = 1024), but MOCK's next-point error is about 70× smaller (0.014 vs 1.04). SINDy-Poly gave no result at d = 1024.</li>
+          <li><b>Noisy FHN</b>: Latent ODE has the best Err (0.64) but the worst 1-Err. The paper notes that its predicted trajectories do not start at the given initial points.</li>
+          <li><b>Real data</b>: on Plasma every method is within a few percent of the null model (about 3 samples per subject leaves little to learn). On CMU, eDMD-Deep is best. The authors attribute this to the data coming from many walkers, not one autonomous system, which violates MOCK's assumption.</li>
+          <li><b>Kernels</b>: Laplace is best overall, consistent with Geifman et al. (2020). Random features with 200 features stay competitive everywhere.</li>
+          <li><b>Bias toward 1-Err</b>: MOCK is trained on two-point segments, so it is built to get the next point right. The paper says so explicitly.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ 13 -->
+      <section class="step" id="s13" aria-labelledby="s13-h">
+        <div class="step-head"><span class="step-num">Step 13</span><h2 id="s13-h">The code: how the algorithm is actually implemented</h2></div>
+        <p class="tldr"><b>In one line:</b> the authors' implementation is a few NumPy/GPy functions that map one-to-one onto equations 24–27 and Algorithms 1–2.</p>
+        <p><b>Where the code lives.</b> Appendix A says the authors created a <b>Code Ocean capsule</b> with every method used in the experiments, and shared an anonymized <a href="https://drive.google.com/file/d/1p36HH00dHGLuBeHEfhJyMlfxjv1At5La/view?usp=sharing">zip export (6.6 MB) on Google Drive</a> that runs locally in Docker. It reproduces the Lorenz63 experiment; the WRAP data are restricted. There is no public GitHub repository for MOCK that I could find. The capsule's metadata still carries the title of an earlier ICML 2024 submission. The code is MIT-licensed, © 2023 Ethan Lew. The MOCK method is in <code>code/experimentOCK.py</code>. Comparators use <code>autokoopman</code>, <code>pysindy</code> and TensorFlow.</p>
+        <div class="tabs" role="tablist" aria-label="Code views">
+          <button type="button" role="tab" aria-selected="true" aria-controls="tab-authors" id="t-authors">Authors' code, annotated</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="tab-numpy" id="t-numpy">Minimal NumPy version</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="tab-js" id="t-js">This page's solver (JavaScript)</button>
+        </div>
+        <div class="tabpanel" id="tab-authors" role="tabpanel" aria-labelledby="t-authors">
+          <p>Click a note to highlight the lines it explains.</p>
+          <div class="annot">
+            <div class="code"><div class="code-head"><span>code/experimentOCK.py (excerpt)</span><button type="button" class="copy">Copy</button></div><pre id="pre-authors" style="max-height:640px"></pre></div>
+            <div class="notes">
+              <div class="note" data-pre="pre-authors" data-find="def nonuniform_next_step" data-count="9"><span class="tag">reshape · §3.3</span><span><code>X</code> holds every snapshot but the last, <code>Xp</code> every snapshot but the first, <code>T</code> the time steps. Row \(i\) of \((X, X_p)\) is the two-point trajectory \(z_i=(z_i^{(0)},z_i^{(1)})\), so \(N=\) total snapshots minus number of trajectories.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="def solve_alpha" data-count="9"><span class="tag">matrix M · eq. 27 · Alg. 1 lines 2–4</span><span><code>kernel.K(X, Xp)</code> is GPy's \(N\times N\) cross-kernel matrix. Summing the four blocks and multiplying elementwise by \(T_iT_j/4\) is the double trapezoid rule. GPy's <code>RBF</code> is \(e^{-r^2/2\ell^2}\), the paper's Gaussian with \(\sigma=\ell\).</span></div>
+              <div class="note" data-pre="pre-authors" data-find="np.fill_diagonal" data-count="2"><span class="tag">ridge · eq. 24</span><span>Adds \(\lambda\) to the diagonal. The paper writes \(\lambda N\). That is the same family of solutions with \(\lambda\) rescaled by \(N\); the tuned value just differs.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="y_hat = (Xp - X)" data-count="1"><span class="tag">δ · Alg. 1 line 1</span><span>The comment above it says "finite difference", but nothing is divided by \(T\): this is the exact displacement \(\delta_i=z_i^{(1)}-z_i^{(0)}\), the left side of the integral identity.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="s = np.linalg.solve" data-count="1"><span class="tag">solve · Alg. 1 line 5</span><span><code>y_hat</code> is \(N\times d\), so LAPACK factors the matrix <b>once</b> and back-substitutes \(d\) times. That is the linear-in-\(d\) structure of Step 10. Because the matrix is symmetric positive definite, <code>scipy.linalg.cho_solve</code> would be about twice as fast.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="def generate_integral_kernel" data-count="11"><span class="tag">occupation kernel · eq. 26</span><span><code>k_trap * T / 2</code> is the single trapezoid rule \(\tfrac{T_i}{2}[k(y,z_i^{(0)})+k(y,z_i^{(1)})]\): the occupation kernel of segment \(i\) evaluated at the query points <code>xs</code>. That answers the in-code question "what does this mean??".</span></div>
+              <div class="note" data-pre="pre-authors" data-find="def generate_xdot" data-count="10"><span class="tag">f* · Alg. 2 line 3</span><span><code>k_int @ alphas</code> evaluates \(f^*(y)=\sum_i\oint k(y,x_i)\,\alpha_i\) for a batch of points at once.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="def predict_traj" data-count="6"><span class="tag">prediction · Alg. 2 line 2</span><span>SciPy's <code>solve_ivp</code> with LSODA, which switches automatically between stiff and non-stiff methods, integrates \(\dot y=f^*(y)\) from the first test snapshot and reports at the test times.</span></div>
+              <div class="note" data-pre="pre-authors" data-find="def gen_hyperparams" data-count="5"><span class="tag">tuning</span><span>The capsule grid-searches \(\ell\in\{0.1,1,10,100\}\) and \(\lambda\in\{10^{-4},10^{-2},1,10\}\) on the validation trajectories. The published paper reports Bayesian optimization instead, so the capsule appears to predate the final experiments.</span></div>
+            </div>
+          </div>
+          <details class="proof"><summary>License of the excerpt (MIT)</summary><div><p style="font-size:14px;white-space:pre-line">MIT License
+
+Copyright (c) 2023 Ethan Lew
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p></div></details>
+        </div>
+        <div class="tabpanel" id="tab-numpy" role="tabpanel" aria-labelledby="t-numpy" hidden>
+          <p>A self-contained rewrite for reading and experimenting: the same algorithm in about 60 lines, using a Cholesky solve and the paper's \(\lambda N\). Run as written, it learns Van der Pol from 20 noisy trajectories (N = 600) with a relative vector-field error of about 8% (Gaussian kernel), and test Err 1.33 against 9.35 for the null model. <a href="code/mock_minimal.py" download>Download mock_minimal.py</a> (needs NumPy and SciPy).</p>
+          <div class="code"><div class="code-head"><span>mock_minimal.py</span><button type="button" class="copy">Copy</button></div><pre id="pre-numpy" style="max-height:640px"></pre></div>
+        </div>
+        <div class="tabpanel" id="tab-js" role="tabpanel" aria-labelledby="t-js" hidden>
+          <p>The numerical core behind the live solver in Step 9, taken from <a href="mock.js">mock.js</a>: kernels, the divergence-free matrix kernel, Cholesky, and <code>mockFit</code> with its three branches (explicit random features, matrix-valued, and I-separable).</p>
+          <div class="code"><div class="code-head"><span>mock.js (core)</span><button type="button" class="copy">Copy</button></div><pre id="pre-js" style="max-height:640px"></pre></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ 14 -->
+      <section class="step" id="s14" aria-labelledby="s14-h">
+        <div class="step-head"><span class="step-num">Step 14</span><h2 id="s14-h">Limits, open questions, and what came next</h2></div>
+        <p class="tldr"><b>In one line:</b> simple, fast and principled, but without error guarantees yet, and bound by the usual kernel-method trade-offs.</p>
+        <ul>
+          <li><b>No convergence theory yet.</b> The authors defer the analysis of quadrature error, noise, data granularity and generalization to future work (Section 6).</li>
+          <li><b>Extrapolation.</b> With decaying kernels \(f^*\to0\) away from the data, so predictions stall outside the region the trajectories visited (try lab preset ②).</li>
+          <li><b>One autonomous system.</b> The model assumes a single time-invariant \(f_0\). Heterogeneous data such as many different walkers (CMU) break this assumption.</li>
+          <li><b>Scaling in N.</b> Implicit kernels need \(O(N^2)\) memory and \(O(N^3)\) time. Explicit features such as random Fourier features make the cost linear in \(N\), at some loss of flexibility.</li>
+          <li><b>Local information only.</b> Two-point segments do not exploit the averaging of longer windows (Step 2). The general theory allows longer curves.</li>
+          <li><b>Hyperparameters.</b> \(\sigma\) and \(\lambda\) need tuning, done in the paper by Bayesian optimization on validation data.</li>
+        </ul>
+        <h3>Lineage</h3>
+        <ul>
+          <li><b>Origin.</b> Occupation kernels and the occupation kernel method come from Rosenfeld, Russo, Kamalapurkar and Johnson (2019; SIAM J. Control Optim. 2024). They used a finite basis, which amounts to an explicit kernel without MOCK's Kronecker structure, so their solve is cubic in the total number of parameters. Russo et al. (2021) applied the idea to motion tomography.</li>
+          <li><b>Direct predecessor.</b> Lahouel, Wells, Lovitz, Rielly, Lew and Jedynak (2022), <em>Learning nonparametric ordinary differential equations: application to sparse and noisy data</em> (arXiv:2206.15215).</li>
+          <li><b>Follow-ups from the same group</b> (from the group's publication list; I have not read these in detail): <a href="https://arxiv.org/abs/2503.13791">ROCK</a>, a Riesz-representation variant that its abstract reports beating MOCK on most tested datasets with fewer parameters; <a href="https://arxiv.org/abs/2505.11622">SOCK</a>, which extends occupation kernels to stochastic differential equations; and <a href="https://arxiv.org/abs/2610.33354">CLOCK</a>, on clustering time series that arise from dynamical systems.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ 15 -->
+      <section class="step" id="s15" aria-labelledby="s15-h">
+        <div class="step-head"><span class="step-num">Step 15</span><h2 id="s15-h">Check yourself</h2></div>
+        <p class="tldr"><b>In one line:</b> seven questions. Click an answer; the explanation appears when you find the right one.</p>
+        <div class="quiz">
+          <div class="q"><p class="ask">1. Why is the data term of \(J(f)\) zero at \(f=f_0\)?</p><div class="opts">
+            <button type="button">Because \(f_0\) has the smallest RKHS norm</button>
+            <button type="button" data-right>Because \(x(b)-x(a)=\int_a^b f_0(x(t))\,dt\) by the fundamental theorem of calculus</button>
+            <button type="button">Because the trapezoid rule is exact for \(f_0\)</button></div>
+            <p class="why" hidden>Along a true trajectory, \(\frac{d}{dt}x=f_0(x)\), so integrating gives the displacement exactly. The norm is a separate term, and the quadrature is only exact in the limit.</p></div>
+          <div class="q"><p class="ask">2. What does the occupation kernel function \(y\mapsto\int_a^b k(y,x(t))\,dt\) measure?</p><div class="opts">
+            <button type="button">The length of the curve near \(y\)</button>
+            <button type="button" data-right>How much time the curve spends near \(y\), smoothed by the kernel</button>
+            <button type="button">The derivative of the curve at the point closest to \(y\)</button></div>
+            <p class="why" hidden>It integrates the kernel against the occupation measure \(\mu_x\) (time spent in each set). A slow passage contributes more than a fast one over the same path.</p></div>
+          <div class="q"><p class="ask">3. In the proof of Theorem 1, why can the minimizer be taken in the span of the occupation kernels?</p><div class="opts">
+            <button type="button">Because the span is dense in \(H\)</button>
+            <button type="button" data-right>The orthogonal component does not change the data term but adds \(\|f_\perp\|^2\) to the penalty</button>
+            <button type="button">Because \(\mathbf M\) is invertible</button></div>
+            <p class="why" hidden>Data enter only through \(\langle f,L^*_{x_i,v}\rangle\), which ignore \(f_\perp\), and Pythagoras gives \(\|f\|^2=\|f_F\|^2+\|f_\perp\|^2\). \(\mathbf M\) need not be invertible: \(\mathbf M+\lambda nI\) always is.</p></div>
+          <div class="q"><p class="ask">4. With an I-separable kernel, N segments and d state dimensions, what does MOCK solve?</p><div class="opts">
+            <button type="button">One \(Nd\times Nd\) system</button>
+            <button type="button" data-right>One \(N\times N\) matrix with \(d\) right-hand sides</button>
+            <button type="button">\(d\) different \(N\times N\) matrices</button></div>
+            <p class="why" hidden>\(\mathbf M=G\otimes I_d\), so the system decouples into \((G+\lambda NI)A=\Delta\), with the same \(G\) for every dimension. That is why the cost is linear in \(d\).</p></div>
+          <div class="q"><p class="ask">5. With one segment, the fitted equation \(z^{(1)}-z^{(0)}\approx\frac T2[f(z^{(0)})+f(z^{(1)})]\) is which classical scheme?</p><div class="opts">
+            <button type="button">Forward Euler</button><button type="button">Classical Runge–Kutta 4</button>
+            <button type="button" data-right>The implicit trapezoidal rule (Crank–Nicolson)</button></div>
+            <p class="why" hidden>Averaging the slope at both ends of the step is the trapezoidal rule, which is second order. Regressing finite differences on \(f(z^{(0)})\) corresponds to forward Euler, which is first order.</p></div>
+          <div class="q"><p class="ask">6. Why is MOCK's learned field exactly divergence-free with the kernel \(\{-\Delta I+\nabla\nabla^\top\}\phi\)?</p><div class="opts">
+            <button type="button">Because the data are divergence-free</button>
+            <button type="button" data-right>Each column of the kernel is divergence-free, and \(f^*\) is built from integrals and sums of columns</button>
+            <button type="button">Because \(\lambda\) penalizes the divergence</button></div>
+            <p class="why" hidden>\(\nabla\cdot(-\Delta\phi e_j+\nabla\partial_j\phi)=0\). Divergence-freeness is a property of the function space, so it holds whatever the data are, even noisy buoy tracks.</p></div>
+          <div class="q"><p class="ask">7. Why does MOCK tend to do better on 1-Err than on full-trajectory Err?</p><div class="opts">
+            <button type="button" data-right>It is trained on two-point segments, so it fits one-step behavior directly</button>
+            <button type="button">Because 1-Err uses a different kernel</button>
+            <button type="button">Because chaotic systems have no long-term error</button></div>
+            <p class="why" hidden>The paper says so: reshaping into pairs of consecutive observations optimizes for the next sample, while full trajectories also accumulate integration error, and chaos amplifies it.</p></div>
+        </div>
+      </section>
+
+      <section class="step" id="refs" aria-labelledby="refs-h">
+        <div class="step-head"><h2 id="refs-h" style="font-size:24px">References</h2></div>
+        <ol style="font-size:15px">
+          <li>V. Rielly, K. Lahouel, E. Lew, N. Fisher, V. Haney, M. Wells, B. Jedynak. MOCK: an Algorithm for Learning Nonparametric Differential Equations via Multivariate Occupation Kernel Functions. <em>Transactions on Machine Learning Research</em>, 2025. <a href="https://arxiv.org/abs/2306.10189">arXiv:2306.10189</a>.</li>
+          <li>J. A. Rosenfeld, B. P. Russo, R. Kamalapurkar, T. T. Johnson. The occupation kernel method for nonlinear system identification. <em>SIAM J. Control Optim.</em> 62(3), 2024. <a href="https://doi.org/10.1137/19M127029X">doi:10.1137/19M127029X</a>.</li>
+          <li>K. Lahouel, M. Wells, D. Lovitz, V. Rielly, E. Lew, B. Jedynak. Learning nonparametric ordinary differential equations: application to sparse and noisy data. <a href="https://arxiv.org/abs/2206.15215">arXiv:2206.15215</a>, 2022.</li>
+          <li>E. J. Fuselier. Sobolev-type approximation rates for divergence-free and curl-free RBF interpolants. <em>Math. Comp.</em> 77, 2008.</li>
+          <li>A. Rahimi, B. Recht. Random features for large-scale kernel machines. <em>NeurIPS</em>, 2007.</li>
+          <li>S. L. Brunton, J. L. Proctor, J. N. Kutz. Discovering governing equations from data by sparse identification of nonlinear dynamical systems. <em>PNAS</em> 113(15), 2016.</li>
+          <li>Y. Rubanova, R. T. Q. Chen, D. Duvenaud. Latent ODEs for irregularly-sampled time series. <em>NeurIPS</em>, 2019.</li>
+        </ol>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <p><b>About this page.</b> An AI-assisted study guide, written with Claude as a companion for reading the paper. It is not affiliated with or reviewed by the authors. Read it critically and check anything important against the paper. The explanations, derivations, widgets and the in-browser solver are original. Equations are cited by their number in the paper, and the results chart transcribes numbers from its Table 2.</p>
+    <p>Code excerpt: <code>experimentOCK.py</code> from the authors' Code Ocean capsule, MIT License, © 2023 Ethan Lew. Math rendering: KaTeX (MIT). Written by Acamaro Cutcher with Claude, December 2026.</p>
+  </footer>
+</div>
+
+<script type="text/plain" data-target="pre-authors">
+# experimentOCK.py (excerpt). Copyright (c) 2023 Ethan Lew. MIT License (see below).
+# From the authors' Code Ocean capsule; imports, I/O and the experiment loop are omitted.
+
+def nonuniform_next_step(trajs: atraj.TrajectoriesData):
+  """Compute matrices representing the next state for nonuniform time trajectories."""
+  Xs, Xps, Ts = list(zip(*[(t.states[:-1],t.states[1:], np.diff(t.times)) for t in trajs]))
+
+  X = np.vstack(Xs)
+  Xp = np.vstack(Xps)
+  T = np.hstack(Ts)
+
+  return X, Xp, T
+
+
+def generate_integral_kernel(trajs):
+  """Compute a regularized integral kernel between two sets of trajectories."""
+  # precompute this as it's slow
+  X, Xp, T = nonuniform_next_step(trajs)
+
+  def inner(kernel: GPy.kern.Kern, xs):
+    k_trap = kernel.K(xs, X) + kernel.K(xs, Xp)
+    # what does this mean??
+    k_int = k_trap * T / 2.0 #* np.outer(nT, T) / 2.0
+    return k_int
+
+  return inner
+
+
+def solve_alpha(kernel: GPy.kern.Kern, trajs, lbda=0.0):
+  """Compute a regularized integral kernel for a set of trajectories."""
+  # this sidesteps some book-keeping for traj start and end
+  start = time.time()
+  X, Xp, T = nonuniform_next_step(trajs)
+  k_trap = kernel.K(X) + kernel.K(Xp) + kernel.K(X, Xp) + kernel.K(Xp, X)
+  k_int = k_trap * np.outer(T, T) / 4.0
+  end = time.time()
+  print(f"building kernel: {end - start}s")
+
+  # efficient way of adding to diagonal without expensive np.eye
+  np.fill_diagonal(k_int, k_int.diagonal() + lbda)
+
+  # estimate y_hat through finite difference (TODO: there may be better ways)
+  y_hat = (Xp - X)
+
+  start = time.time()
+  s = np.linalg.solve(k_int, y_hat)
+  end = time.time()
+  print(f"np.linalg.solve: {end - start}s")
+  return s
+
+
+def generate_xdot(kernel, alphas, train_trajs):
+  """Generate a function for the evolution of the system."""
+  k_int_f = generate_integral_kernel(train_trajs)
+
+  def inner(t, xs):
+    if len(xs.shape) == 1:
+      xs = np.atleast_2d(xs)
+    k_int = k_int_f(kernel, xs)
+    return k_int @ alphas
+  return inner
+
+
+def predict_traj(f, traj):
+  """Solve for a complete trajectory from trajectory data access object."""
+  times = traj.times
+  x0 = traj.states[0]
+  sol = solve_ivp(f, [np.min(times), np.max(times)], x0, t_eval=times, method=method)
+  return atraj.Trajectory(times=times, states=sol.y.T, inputs=None, state_names=traj.names)
+
+def gen_hyperparams():
+  """Generate all combinations of the hyperparameters to be explored in the model."""
+  for lengthscale in {0.1, 1.0, 10.0, 100.0}:
+    for lbda in {1E-4, 1E-2, 1.0, 10.0}:
+      yield lengthscale, lbda
+
+
+def generate_predictions(train_trajs, test_trajs, lengthscale, lbda):
+  """Generate predictions by applying the OCK model to the test trajectories."""
+  kernel = RBF(len(train_trajs.state_names), lengthscale=lengthscale)
+
+  alphas = solve_alpha(kernel, train_trajs, lbda=lbda)
+  f = generate_xdot(kernel, alphas, train_trajs)
+  ...
+</script>
+<script type="text/plain" data-target="pre-numpy">
+"""
+mock_minimal.py: the MOCK algorithm (Rielly et al., TMLR 2025, arXiv:2306.10189) in about 60 lines of NumPy.
+
+Written for the study page acamaro.com/projects/paper-reviews/mock/ as a readable companion to the authors'
+code. It follows Algorithms 1 and 2 of the paper with an I-separable kernel K(x, y) = k(x, y) I:
+
+    1. reshape every trajectory into N two-point segments (z0_i -> z1_i over a time step T_i)
+    2. build the N x N matrix  G_ij = T_i T_j / 4 * [k(z0_i,z0_j) + k(z0_i,z1_j) + k(z1_i,z0_j) + k(z1_i,z1_j)]
+    3. solve (G + lambda N I) alpha = delta, where delta_i = z1_i - z0_i      (alpha is N x d)
+    4. the learned vector field is  f(y) = sum_i T_i / 2 * [k(y, z0_i) + k(y, z1_i)] alpha_i
+
+Run it:  python3 mock_minimal.py      (needs numpy and scipy)
+"""
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.linalg import cho_factor, cho_solve
+
+
+# ---------- scalar kernels (paper, appendix C.2) ----------
+def sqdist(A, B):
+    """Matrix of squared distances between the rows of A (n x d) and B (m x d)."""
+    return np.maximum((A * A).sum(1)[:, None] + (B * B).sum(1)[None, :] - 2.0 * A @ B.T, 0.0)
+
+def gaussian(A, B, sigma):
+    return np.exp(-sqdist(A, B) / (2.0 * sigma ** 2))
+
+def laplace(A, B, sigma):
+    return np.exp(-np.sqrt(sqdist(A, B)) / sigma)
+
+
+# ---------- Algorithm 1: learning ----------
+def segments(trajs):
+    """trajs: list of (times (m,), states (m, d)). Returns z0 (N, d), z1 (N, d), T (N,)."""
+    z0 = np.vstack([x[:-1] for _, x in trajs])
+    z1 = np.vstack([x[1:] for _, x in trajs])
+    T = np.hstack([np.diff(t) for t, _ in trajs])
+    return z0, z1, T
+
+def mock_fit(trajs, kernel, sigma, lam):
+    z0, z1, T = segments(trajs)
+    N = len(T)
+    k = lambda A, B: kernel(A, B, sigma)
+    # double trapezoid rule for the double integral (paper eq. 27)
+    G = (k(z0, z0) + k(z0, z1) + k(z1, z0) + k(z1, z1)) * np.outer(T, T) / 4.0
+    G[np.diag_indices(N)] += lam * N          # (M + lambda N I), paper eq. 24
+    delta = z1 - z0                           # right-hand side: N x d, one column per state dimension
+    alpha = cho_solve(cho_factor(G), delta)   # ONE factorization shared by all d columns
+    return dict(z0=z0, z1=z1, T=T, alpha=alpha, k=k)
+
+def mock_field(model, Y):
+    """Learned vector field at the rows of Y (paper eq. 22 with the single trapezoid rule, eq. 26)."""
+    m = model
+    W = (m["k"](Y, m["z0"]) + m["k"](Y, m["z1"])) * m["T"] / 2.0
+    return W @ m["alpha"]
+
+
+# ---------- Algorithm 2: inference ----------
+def mock_predict(model, x0, times):
+    f = lambda t, y: mock_field(model, y[None, :])[0]
+    sol = solve_ivp(f, (times[0], times[-1]), x0, t_eval=times, method="LSODA", rtol=1e-6, atol=1e-8)
+    return sol.y.T
+
+
+# ---------- error of paper eq. 28 ----------
+def err(times, y, yhat):
+    return np.sqrt(np.sum(np.diff(times) * np.sum((y[1:] - yhat[1:]) ** 2, axis=1)))
+
+
+# ---------- demo: Van der Pol oscillator ----------
+if __name__ == "__main__":
+    rng = np.random.default_rng(0)
+    vdp = lambda t, x: [x[1], (1.0 - x[0] ** 2) * x[1] - x[0]]
+    times = np.linspace(0.0, 6.0, 31)                     # 31 snapshots, dt = 0.2
+
+    def simulate(n, noise):
+        out = []
+        for _ in range(n):
+            x0 = rng.uniform([-3, -3], [3, 3])
+            x = solve_ivp(vdp, (0, 6), x0, t_eval=times, rtol=1e-9, atol=1e-9).y.T
+            out.append((times, x + noise * rng.standard_normal(x.shape)))
+        return out
+
+    train = simulate(20, noise=0.02)
+    test = simulate(5, noise=0.0)
+
+    for name, kern, sigma, lam in [("Gaussian", gaussian, 1.0, 1e-7), ("Laplace", laplace, 4.0, 1e-7)]:
+        model = mock_fit(train, kern, sigma, lam)
+        e = np.mean([err(t, x, mock_predict(model, x[0], t)) for t, x in test])
+        null = np.mean([err(t, x, np.repeat(x[:1], len(t), 0)) for t, x in test])
+        grid = rng.uniform(-2, 2, size=(400, 2))
+        truth = np.array([vdp(0, g) for g in grid])
+        rel = np.linalg.norm(mock_field(model, grid) - truth) / np.linalg.norm(truth)
+        print(f"{name:8s} N={len(model['T'])}  test Err={e:.3f}  (null model {null:.3f})  "
+              f"relative field error on [-2,2]^2 = {rel:.3f}")
+</script>
+<script type="text/plain" data-target="pre-js">
+// Scalar kernels of the paper (appendix C.2), written in terms of the squared distance r2.
+var KERNELS = {
+  gaussian: function (r2, s) { return Math.exp(-r2 / (2 * s * s)); },
+  laplace: function (r2, s) { return Math.exp(-Math.sqrt(r2) / s); },
+  matern: function (r2, s) {          // Matérn "C10" (nu = 11/2), paper eq. 48
+    var u = Math.sqrt(r2) / s;
+    return Math.exp(-u) * (((((u + 15) * u + 105) * u + 420) * u + 945) * u + 945) / 945;
+  }
+};
+
+// Divergence-free 2x2 kernel K = (-Laplacian I + grad grad^T) phi, with a Gaussian phi, as a function of
+// dx = x - y. Every column is divergence-free in x. (The paper uses a Matérn phi; the construction is the same.)
+// Written out for d = 2 and scaled by sigma^2 (a constant factor, absorbed by lambda):
+//   K = phi * [[1 - dy^2/s^2,  dx dy/s^2], [dx dy/s^2,  1 - dx^2/s^2]]
+function divFreeK(dx, dy, s, out) {
+  var s2 = s * s, p = Math.exp(-(dx * dx + dy * dy) / (2 * s2));
+  out[0] = p * (1 - dy * dy / s2); out[1] = p * dx * dy / s2; out[2] = out[1]; out[3] = p * (1 - dx * dx / s2);
+}
+
+// In-place Cholesky factorization of the symmetric positive definite n x n matrix A (row-major, lower part used).
+function cholesky(A, n) {
+  for (var j = 0; j < n; j++) {
+    var jj = j * n, s = A[jj + j];
+    for (var k = 0; k < j; k++) s -= A[jj + k] * A[jj + k];
+    if (!(s > 0)) return false;
+    var d = Math.sqrt(s); A[jj + j] = d;
+    for (var i = j + 1; i < n; i++) {
+      var ii = i * n, t = A[ii + j];
+      for (var k2 = 0; k2 < j; k2++) t -= A[ii + k2] * A[jj + k2];
+      A[ii + j] = t / d;
+    }
+  }
+  return true;
+}
+// Solve (L L^T) X = B for m right-hand sides at once (B is n x m, row-major, overwritten by X).
+function cholSolve(L, n, B, m) {
+  var i, k, c, s;
+  for (i = 0; i < n; i++) for (c = 0; c < m; c++) {
+    s = B[i * m + c]; for (k = 0; k < i; k++) s -= L[i * n + k] * B[k * m + c]; B[i * m + c] = s / L[i * n + i];
+  }
+  for (i = n - 1; i >= 0; i--) for (c = 0; c < m; c++) {
+    s = B[i * m + c]; for (k = i + 1; k < n; k++) s -= L[k * n + i] * B[k * m + c]; B[i * m + c] = s / L[i * n + i];
+  }
+  return B;
+}
+function factorWithJitter(A, n) {
+  var copy = Float64Array.from(A), jitter = 0, tr = 0;
+  for (var i = 0; i < n; i++) tr += A[i * n + i];
+  for (var tries = 0; tries < 8; tries++) {
+    if (cholesky(A, n)) return jitter;
+    jitter = jitter ? jitter * 100 : 1e-12 * tr / n;
+    A.set(copy); for (var j = 0; j < n; j++) A[j * n + j] += jitter;
+  }
+  throw new Error('matrix is not positive definite');
+}
+
+/*
+ * MOCK (Algorithm 1 of the paper) for 2-D states.
+ *   segs: { a: Float64Array(2N), b: Float64Array(2N), T: Float64Array(N) }  start points, end points, time steps
+ *   opt:  { kernel: 'gaussian'|'laplace'|'matern'|'divfree'|'rff', sigma, lambda, q, seed }
+ * Returns { f(x, y) -> [u, v], N, system: 'N x N' description }.
+ */
+function mockFit(segs, opt) {
+  var a = segs.a, b = segs.b, T = segs.T, N = T.length, s = opt.sigma, lamN = opt.lambda * N;
+  var i, j;
+  var delta = new Float64Array(2 * N);                       // delta_i = z1_i - z0_i  (Algorithm 1, line 1)
+  for (i = 0; i < 2 * N; i++) delta[i] = b[i] - a[i];
+
+  if (opt.kernel === 'rff') {
+    // Explicit kernel k(x,y) = phi(x).phi(y) with q random Fourier features: solve a q x q system instead.
+    var q = opt.q, rnd = mulberry32(opt.seed || 7), g = gaussRng(rnd);
+    var W = new Float64Array(2 * q), beta = new Float64Array(q), sc = Math.sqrt(2 / q);
+    for (j = 0; j < q; j++) { W[2 * j] = g(); W[2 * j + 1] = g(); beta[j] = 2 * Math.PI * rnd(); }
+    var feat = function (x, y, out) {
+      for (var k = 0; k < q; k++) out[k] = sc * Math.cos((W[2 * k] * x + W[2 * k + 1] * y) / s + beta[k]);
+      return out;
+    };
+    var Phi = new Float64Array(N * q), fa = new Float64Array(q), fb = new Float64Array(q);
+    for (i = 0; i < N; i++) {                                  // Phi_i = (T_i/2)(phi(z0_i) + phi(z1_i))  (eq. 26)
+      feat(a[2 * i], a[2 * i + 1], fa); feat(b[2 * i], b[2 * i + 1], fb);
+      for (j = 0; j < q; j++) Phi[i * q + j] = T[i] / 2 * (fa[j] + fb[j]);
+    }
+    var A = new Float64Array(q * q), R = new Float64Array(q * 2);
+    for (i = 0; i < N; i++) {
+      var row = i * q;
+      for (j = 0; j < q; j++) {
+        var pj = Phi[row + j]; if (pj === 0) continue;
+        R[2 * j] += pj * delta[2 * i]; R[2 * j + 1] += pj * delta[2 * i + 1];
+        for (var k = 0; k <= j; k++) A[j * q + k] += pj * Phi[row + k];
+      }
+    }
+    for (j = 0; j < q; j++) A[j * q + j] += lamN;              // (Phi^T Phi + lambda N I) W = Phi^T delta
+    factorWithJitter(A, q); cholSolve(A, q, R, 2);
+    var buf = new Float64Array(q);
+    return {
+      N: N, system: q + ' × ' + q + ' (q features)', unknowns: 2 * q,
+      f: function (x, y) {
+        feat(x, y, buf); var u = 0, v = 0;
+        for (var k = 0; k < q; k++) { u += buf[k] * R[2 * k]; v += buf[k] * R[2 * k + 1]; }
+        return [u, v];
+      }
+    };
+  }
+
+  if (opt.kernel === 'divfree') {
+    // Matrix-valued kernel: the full (2N x 2N) system of eq. 24, block (i,j) = double trapezoid of K (eq. 27).
+    var n2 = 2 * N, M = new Float64Array(n2 * n2), K = [0, 0, 0, 0], acc = [0, 0, 0, 0];
+    var P = [a, b];
+    for (i = 0; i < N; i++) for (j = 0; j <= i; j++) {
+      acc[0] = acc[1] = acc[2] = acc[3] = 0;
+      for (var pi = 0; pi < 2; pi++) for (var pj2 = 0; pj2 < 2; pj2++) {
+        divFreeK(P[pi][2 * i] - P[pj2][2 * j], P[pi][2 * i + 1] - P[pj2][2 * j + 1], s, K);
+        acc[0] += K[0]; acc[1] += K[1]; acc[2] += K[2]; acc[3] += K[3];
+      }
+      var w = T[i] * T[j] / 4;
+      M[(2 * i) * n2 + 2 * j] = w * acc[0]; M[(2 * i) * n2 + 2 * j + 1] = w * acc[1];
+      M[(2 * i + 1) * n2 + 2 * j] = w * acc[2]; M[(2 * i + 1) * n2 + 2 * j + 1] = w * acc[3];
+      if (i !== j) {                                           // symmetric: block (j,i) = block (i,j)^T
+        M[(2 * j) * n2 + 2 * i] = w * acc[0]; M[(2 * j + 1) * n2 + 2 * i] = w * acc[1];
+        M[(2 * j) * n2 + 2 * i + 1] = w * acc[2]; M[(2 * j + 1) * n2 + 2 * i + 1] = w * acc[3];
+      }
+    }
+    for (i = 0; i < n2; i++) M[i * n2 + i] += lamN;
+    factorWithJitter(M, n2);
+    var alphaD = cholSolve(M, n2, Float64Array.from(delta), 1), K2 = [0, 0, 0, 0];
+    return {
+      N: N, system: n2 + ' × ' + n2 + ' (2N × 2N)', unknowns: n2,
+      f: function (x, y) {                                     // f(y) = sum_i (T_i/2)(K(y,z0_i)+K(y,z1_i)) alpha_i
+        var u = 0, v = 0;
+        for (var k = 0; k < N; k++) {
+          var h = T[k] / 2, a0 = alphaD[2 * k], a1 = alphaD[2 * k + 1];
+          divFreeK(x - a[2 * k], y - a[2 * k + 1], s, K2);
+          u += h * (K2[0] * a0 + K2[1] * a1); v += h * (K2[2] * a0 + K2[3] * a1);
+          divFreeK(x - b[2 * k], y - b[2 * k + 1], s, K2);
+          u += h * (K2[0] * a0 + K2[1] * a1); v += h * (K2[2] * a0 + K2[3] * a1);
+        }
+        return [u, v];
+      }
+    };
+  }
+
+  // I-separable kernel K = k I: one N x N matrix G, and the two state dimensions are two right-hand sides.
+  var kf = KERNELS[opt.kernel], G = new Float64Array(N * N);
+  for (i = 0; i < N; i++) {
+    var ax = a[2 * i], ay = a[2 * i + 1], bx = b[2 * i], by = b[2 * i + 1];
+    for (j = 0; j <= i; j++) {
+      var cx = a[2 * j], cy = a[2 * j + 1], ex = b[2 * j], ey = b[2 * j + 1], dx, dy;
+      var sum = 0;
+      dx = ax - cx; dy = ay - cy; sum += kf(dx * dx + dy * dy, s);   // k(z0_i, z0_j)
+      dx = ax - ex; dy = ay - ey; sum += kf(dx * dx + dy * dy, s);   // k(z0_i, z1_j)
+      dx = bx - cx; dy = by - cy; sum += kf(dx * dx + dy * dy, s);   // k(z1_i, z0_j)
+      dx = bx - ex; dy = by - ey; sum += kf(dx * dx + dy * dy, s);   // k(z1_i, z1_j)
+      G[i * N + j] = T[i] * T[j] / 4 * sum;                        // eq. 27
+    }
+    G[i * N + i] += lamN;                                          // (G + lambda N I)
+  }
+  factorWithJitter(G, N);                                          // factor ONCE ...
+  var alpha = cholSolve(G, N, Float64Array.from(delta), 2);        // ... and reuse it for every dimension
+  return {
+    N: N, system: N + ' × ' + N + ', 2 right-hand sides', unknowns: 2 * N,
+    f: function (x, y) {                                           // Algorithm 2, line 3
+      var u = 0, v = 0;
+      for (var k = 0; k < N; k++) {
+        var dx1 = x - a[2 * k], dy1 = y - a[2 * k + 1], dx2 = x - b[2 * k], dy2 = y - b[2 * k + 1];
+        var wk = T[k] / 2 * (kf(dx1 * dx1 + dy1 * dy1, s) + kf(dx2 * dx2 + dy2 * dy2, s));
+        u += wk * alpha[2 * k]; v += wk * alpha[2 * k + 1];
+      }
+      return [u, v];
+    }
+  };
+}
+
+</script>
+<script src="mock.js"></script>
+</body>
+</html>
