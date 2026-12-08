@@ -657,6 +657,27 @@ a {
   transform: scale(1.04);
 }
 
+/* Wide card spanning the whole row: image beside the text */
+.work-card-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+}
+.work-card-wide .work-thumb {
+  flex: 0 0 48%;
+  aspect-ratio: auto;
+  min-height: 240px;
+  border-bottom: 0;
+  border-right: 1px solid var(--border-color);
+}
+.work-card-wide .work-body {
+  flex: 1;
+  justify-content: center;
+}
+@media (max-width: 768px) {
+  .work-card-wide { flex-direction: column; }
+  .work-card-wide .work-thumb { flex: none; aspect-ratio: 16 / 9; min-height: 0; border-right: 0; border-bottom: 1px solid var(--border-color); }
+}
+
 /* Code-styled tile for projects without a screenshot */
 .work-art {
   display: flex;
